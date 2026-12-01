@@ -1,0 +1,50 @@
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ResourceFlavor
+metadata:
+  name: t4-gpu
+spec:
+  nodeLabels:
+    accelerator: nvidia-tesla-t4
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: WorkloadPriorityClass
+metadata:
+  name: serving-realtime
+value: 1000
+description: "High-priority real-time parcel classification serving pods."
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: WorkloadPriorityClass
+metadata:
+  name: batch-retrain
+value: 100
+description: "Preemptible off-peak ResNet-18 retraining jobs borrowing idle T4 GPUs."
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ClusterQueue
+metadata:
+  name: logix-gpu-cluster-queue
+spec:
+  namespaceSelector: {}
+  preemption:
+    withinClusterQueue: LowerPriority
+    reclaimWithinCohort: Any
+  resourceGroups:
+    - coveredResources: ["cpu", "memory", "nvidia.com/gpu"]
+      flavors:
+        - name: t4-gpu
+          resources:
+            - name: "cpu"
+              nominalQuota: "16"
+            - name: "memory"
+              nominalQuota: "32Gi"
+            - name: "nvidia.com/gpu"
+              nominalQuota: 4
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: LocalQueue
+metadata:
+  name: serving-local-queue
+  namespace: logix-serving
+spec:
+  clusterQueue: logix-gpu-cluster-queue

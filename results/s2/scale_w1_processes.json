@@ -1,0 +1,36 @@
+{
+  "w": "w1",
+  "mode": "processes",
+  "seconds": {
+    "1": 3.3257415000116453,
+    "2": 2.3287452000076883,
+    "4": 2.7995048000011593,
+    "8": 3.619551499999943
+  },
+  "time": 1796132313.175597,
+  "fingerprint": {
+    "python": "3.11.9",
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "cpu_count": 8,
+    "node_hash": "e550a3ee3b92",
+    "time": 1796132313.261249,
+    "nvidia_smi": {
+      "name": "NVIDIA GeForce RTX 2050",
+      "driver": "555.99",
+      "memory": "4096 MiB",
+      "uuid_hash": "9226b5e50625"
+    },
+    "torch": "2.6.0+cu124",
+    "torch_cuda": "12.4",
+    "torch_hip": null,
+    "cuda_available": true,
+    "gpu": "NVIDIA GeForce RTX 2050",
+    "capability": [
+      8,
+      6
+    ],
+    "cudnn": 90100,
+    "mps_available": false
+  }
+}

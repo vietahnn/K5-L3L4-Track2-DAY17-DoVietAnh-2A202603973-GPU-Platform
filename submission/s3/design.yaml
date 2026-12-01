@@ -1,0 +1,67 @@
+# Section 3 · machine-readable half of your design. The checker recomputes every number here.
+app:
+  name: "LogiX-VN Parcel Vision Router (100x Nationwide)"
+  one_line: "Phan loai anh kien hang va dinh tuyen bang chuyen tu dong cho 100 tram LogiX-VN o gio cao diem."
+load:
+  peak_rps: 1600      # 100 tram x 16 kien/s vao gio cao diem xa hang 18:00-22:00 (1x thu nghiem = 16 req/s)
+  peak_to_avg: 4.0    # trung binh ngay 400 req/s, gap 4 lan vao khung gio chot don TMĐT
+  slo_p95_ms: 200     # thoi gian tu luc camera chup den khi tra quyet dinh gat mang truot phai <= 200 ms
+  assumption_why: "Mo rong 100x tu 1 tram thu nghiem 16 kien/s (tuong duong batch 16 baseline S1) len 100 bang chuyen toan quoc; 18:00-22:00 chiem ~45% san luong ngay nen peak_to_avg = 4.0; bang chuyen toc do 1.5 m/s chi co ~250 ms truoc khi den can gat nen dat SLO p95 = 200 ms."
+tiers:
+  - name: "ingest-gateway"
+    kind: "Deployment"
+    bound: "io"
+    load_share: 1.0
+    per_replica_rps: 400
+    target_util: 0.75
+    replicas_peak: 6      # ceil(1600 * 1.0 / (400 * 0.75)) = ceil(5.33) = 6
+    replicas_min: 2
+    latency_s: 0.02
+    in_flight: 32.0       # L = 1600 * 0.02 = 32.0
+    cold_start_s: 3.0
+    scale_signal: "concurrency"
+    gpu: {type: "none", per_replica: 0, sharing: "none"}
+  - name: "cpu-decode-router"
+    kind: "Deployment"
+    bound: "cpu"
+    load_share: 1.0
+    per_replica_rps: 250
+    target_util: 0.75
+    replicas_peak: 9      # ceil(1600 * 1.0 / (250 * 0.75)) = ceil(8.53) = 9
+    replicas_min: 3
+    latency_s: 0.03
+    in_flight: 48.0       # L = 1600 * 0.03 = 48.0
+    cold_start_s: 5.0
+    scale_signal: "queue_depth"
+    gpu: {type: "none", per_replica: 0, sharing: "none"}
+  - name: "gpu-classifier"
+    kind: "InferenceService"
+    bound: "gpu"
+    load_share: 0.95      # 5% kien loi chup/thieu ma bi tang CPU loc truoc khi gui qua GPU
+    per_replica_rps: 650  # Quy doi tu S1 (12945.7 img/s o 64x64 batch 256 -> anh 128x128, 4 goc/kien, batch 64 de giu SLO)
+    target_util: 0.70
+    replicas_peak: 4      # ceil(1600 * 0.95 / (650 * 0.70)) = ceil(1520 / 455) = 4
+    replicas_min: 2
+    latency_s: 0.025
+    in_flight: 38.0       # L = 1520 * 0.025 = 38.0
+    cold_start_s: 18.0    # 0.593s GPU model warmup (S1) + ~17.4s khoi tao pod/container & tai weights
+    scale_signal: "queue_depth"
+    gpu: {type: "T4", per_replica: 1, sharing: "dedicated"}
+evidence:
+  from_s1: {X_gpu_img_s: 12945.72, T_cold_s: 0.593}
+  from_s2: {queue_policy_p95_wait_s: 1.0, cpu_policy_p95_wait_s: 189.0}
+cost:
+  gpu_hour_usd: 0.50
+  gpu_hours_per_day_min: 48.0    # 2 GPU x 24h
+  gpu_hours_per_day_peak: 56.0   # 4 GPU x 4h peak + 2 GPU x 20h off-peak
+  usd_per_1k_requests: 0.00054   # (56.0 * $0.50 = $28.00/ngay) / (51,840,000 req/ngay / 1000)
+failure_modes:
+  - what: "Camera tram chup anh mo hoac toi khien softmax confidence < 0.55 tang dot bien, gui sai mang truot."
+    detect: "Prometheus metric parcel_low_confidence_ratio > 0.05 trong 2 phut hoac tang ty le kien bi day vao mang loi."
+    respond: "Tu dong day cac kien confidence < 0.55 sang mang kiem tra thu cong (manual fallback chute) va ban canh bao kiem tra den/ong kinh camera tai tram tuong ung."
+  - what: "Mot vung/kho (vi du HCM chiem 45% luu luong) day luong kien lon gay lech tai hang doi hoac nghen consumer."
+    detect: "Metric queue_partition_lag_p95 > 50 ms hoac he so lech shard_worker_imbalance > 1.25 (theo bai hoc shard.py o S2)."
+    respond: "Su dung khoa shard bang bam blake2b(parcel_id) toan phan thay vi prefix kho de san deu tren toan bo pod cpu-decode-router va KEDA scale-out theo do dai hang doi."
+  - what: "Pod gpu-classifier moi khoi dong (cold start ~18s) khi luu luong tang gap 3x khien hang doi vuot SLO 200 ms trong luc cho Ready."
+    detect: "Canh bao khi queue_oldest_message_age_ms > 80 ms hoac gpu_ready_replicas < desired_replicas keo dai qua 10s."
+    respond: "KEDA dat replicas_min = 2 (khong scale-to-zero), preempt cac job batch retrain qua Kueue de nhuong GPU ngay lap tuc, va cho phep tang tam max_batch_size (64 -> 128) de xa queue nhanh gap doi trong giai doan chuyen tiep."
