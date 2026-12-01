@@ -1,0 +1,11 @@
+{
+  "source": "bench_train_nobm.json",
+  "gpu": "NVIDIA GeForce RTX 2050",
+  "valid": true,
+  "X_gpu_img_s": 12945.721179402328,
+  "batch": 256,
+  "p50_ms": 14.027499993972015,
+  "p95_ms": 15.410899999551475,
+  "T_cold_s": 0.592820899997605,
+  "time": 1796128323.3678567
+}
